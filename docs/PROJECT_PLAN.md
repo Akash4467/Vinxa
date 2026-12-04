@@ -100,6 +100,10 @@ Devices page and docs were removed, migration 0005 dropped the `devices` table)
 - [x] Audio encrypted at rest (AES-256-GCM, DPAPI key), `scripts/encrypt_audio.py` for older files
 - [x] HubSpot connector: send decisions and action items as a note on a deal, company or contact
   (tested against a local fake HubSpot; not yet against a real HubSpot account)
+- [x] Microphone and computer audio kept as two tracks (`sources.wav`), playable apart; computer audio
+  captured without voice processing (measured: processing off, test tone 9 dB louder)
+- [x] Dashboard files sent with cache rules, versioned recorder worklet, cache cleared at app start:
+  a stale cached worklet had silently dropped the computer audio (found by the end-to-end test)
 - [ ] Live "You / Others" labels from the two sources
 - [ ] Per-meeting context for transcription hints and notes; delete-only clean-up of fillers
 - [ ] Windows installer; tested with real Zoom, Teams and Meet calls

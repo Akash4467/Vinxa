@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from starlette.requests import ClientDisconnect
+from starlette.types import Scope
 
 from apps.api import crm, meetings, security, vocabulary, websocket
 from apps.log import configure_logging
@@ -55,6 +56,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await asyncio.gather(listener, return_exceptions=True)
     await app.state.live.shutdown()
     await app.state.engine.dispose()
+
+
+class DashboardFiles(StaticFiles):
+    """The built dashboard. Files under _next/static/ have content hashes in their names and may be
+    cached for good; every other file must be checked again, or a browser (or the desktop app) can
+    keep running an old page or audio worklet after a rebuild."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        immutable = path.replace("\\", "/").startswith("_next/static/")
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if immutable else "no-cache"
+        )
+        return response
 
 
 def add_error_handlers(app: FastAPI) -> None:
@@ -165,5 +180,5 @@ def create_app(
 
     # Last, so every API route above wins. Built by `uv run python scripts/dashboard.py build`.
     if (settings.dashboard_dir / "index.html").is_file():
-        app.mount("/", StaticFiles(directory=settings.dashboard_dir, html=True))
+        app.mount("/", DashboardFiles(directory=settings.dashboard_dir, html=True))
     return app

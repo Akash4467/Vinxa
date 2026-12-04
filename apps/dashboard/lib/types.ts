@@ -35,6 +35,7 @@ export interface MeetingListItem extends Meeting {
 
 export interface MeetingDetail extends MeetingListItem {
   has_audio: boolean;
+  has_tracks?: boolean; // microphone and computer audio can be played apart (desktop recordings)
   jobs: Job[];
 }
 
@@ -142,6 +143,9 @@ export interface VocabularyTerm extends VocabularyTermIn {
   id: string;
   created_at: string;
 }
+
+/** Which part of a desktop recording to play. */
+export type AudioTrack = "mixed" | "mic" | "computer";
 
 export type CrmObjectType = "contacts" | "companies" | "deals";
 

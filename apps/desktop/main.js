@@ -295,6 +295,8 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     allowComputerAudio();
+    // The page is local; an old cached copy could mix old and new recording code. Cookies stay.
+    await session.defaultSession.clearCache();
     ipcMain.on("recording-status", (event, status) => {
       if (event.sender === window?.webContents) showPill(status);
     });

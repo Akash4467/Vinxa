@@ -42,6 +42,7 @@ class FakeSocket {
 function decode(frame: ArrayBuffer) {
   const view = new DataView(frame);
   return {
+    kind: view.getUint8(1),
     flags: view.getUint16(2, true),
     sequence: view.getUint32(4, true),
     offset: Number(view.getBigUint64(8, true)),
@@ -79,7 +80,7 @@ function segment(id: string, seq: number, revision: number, text: string, status
 }
 
 let sockets: FakeSocket[];
-let onBlock: (pcm: Int16Array) => void;
+let onBlock: (pcm: Int16Array, channels?: 1 | 2) => void;
 let onEnded: () => void;
 let microphoneClosed: number;
 let clock: number;
@@ -113,6 +114,22 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("recording", () => {
+  it("sends the desktop app's two channels as type 2 frames, offsets counting per channel", async () => {
+    const recording = session();
+    await recording.start("Call");
+    const [socket] = sockets;
+    socket.open();
+    socket.ack(0);
+    const stereo = new Int16Array(2 * BLOCK).fill(500);
+    onBlock(stereo, 2);
+    onBlock(stereo, 2);
+    expect(socket.frames().map((f) => [f.kind, f.offset, f.samples])).toEqual([
+      [2, 0, 2 * BLOCK],
+      [2, BLOCK, 2 * BLOCK],
+    ]);
+    recording.dispose();
+  });
+
   it("creates the meeting, buffers audio until the server accepts it, then streams", async () => {
     const recording = session();
     await recording.start("Standup", "hi");
@@ -285,6 +302,13 @@ describe("live transcript", () => {
 });
 
 describe("frames", () => {
+  it("mark two-channel frames as type 2", () => {
+    const pcm = new Int16Array([1, 2, 3, 4]);
+    const view = new DataView(encodeFrame({ offset: 0, flags: 0, pcm, channels: 2 }, 0, 0));
+    expect(view.getUint8(1)).toBe(2);
+    expect(Array.from(new Int16Array(view.buffer, HEADER_BYTES))).toEqual([1, 2, 3, 4]);
+  });
+
   it("follow the audio frame header", () => {
     const pcm = new Int16Array([1, -2, 32767]);
     const view = new DataView(encodeFrame({ offset: 2 ** 40, flags: 2, pcm }, 2 ** 32 + 5, 1_500_000.4));

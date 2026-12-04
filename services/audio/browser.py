@@ -1,5 +1,7 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 
+import numpy as np
+
 from services.audio.source import AudioChunk
 from shared.protocols.frames import AudioFrame, FrameFlags
 
@@ -25,7 +27,18 @@ class BrowserAudioSource:
                 await self._on_command(message)
             else:
                 frame = AudioFrame.unpack(message)
-                yield AudioChunk(frame.sample_offset, frame.pcm, skip_kind(frame.flags))
+                if frame.channels == 2:
+                    yield AudioChunk(
+                        frame.sample_offset, mix(frame.pcm), skip_kind(frame.flags), frame.pcm
+                    )
+                else:
+                    yield AudioChunk(frame.sample_offset, frame.pcm, skip_kind(frame.flags))
+
+
+def mix(stereo: bytes) -> bytes:
+    """Sum two interleaved 16-bit channels into one, clipped (what the browser used to do)."""
+    channels = np.frombuffer(stereo, "<i2").reshape(-1, 2).astype(np.int32)
+    return np.clip(channels.sum(axis=1), -32768, 32767).astype("<i2").tobytes()
 
 
 def skip_kind(flags: FrameFlags) -> str | None:

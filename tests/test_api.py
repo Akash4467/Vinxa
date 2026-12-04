@@ -616,6 +616,27 @@ class TestDashboard:
         (out / "meeting" / "index.html").write_text("<p>meeting</p>")
         return settings.model_copy(update={"dashboard_dir": out})
 
+    async def test_pages_are_revalidated_and_hashed_files_cached(
+        self, built: Settings, engine: AsyncEngine
+    ) -> None:
+        out = built.dashboard_dir
+        (out / "recorder-worklet.js").write_text("// worklet")
+        (out / "_next" / "static" / "chunks").mkdir(parents=True)
+        (out / "_next" / "static" / "chunks" / "a1b2.js").write_text("// chunk")
+        app = create_app(built)
+        try:
+            async with connect(app) as client:
+                for path in ("/", "/meeting/", "/recorder-worklet.js"):
+                    response = await client.get(path)
+                    assert (response.status_code, response.headers["cache-control"]) == (
+                        200,
+                        "no-cache",
+                    ), path
+                chunk = await client.get("/_next/static/chunks/a1b2.js")
+                assert "immutable" in chunk.headers["cache-control"]
+        finally:
+            await app.state.engine.dispose()
+
     async def test_pages_are_served_and_the_api_still_wins(
         self, built: Settings, engine: AsyncEngine
     ) -> None:

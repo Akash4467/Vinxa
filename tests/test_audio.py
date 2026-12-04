@@ -1,3 +1,4 @@
+import io
 import os
 import wave
 from contextlib import aclosing
@@ -6,9 +7,11 @@ from typing import Any
 from uuid import uuid4
 
 import av
+import numpy as np
 import pytest
 
-from services.audio.recording import RecordingWriter
+from services.audio.browser import mix
+from services.audio.recording import ChannelView, RecordingWriter
 from services.audio.source import (
     SAMPLE_RATE,
     AudioChunk,
@@ -295,3 +298,48 @@ class TestEncryptedStorage:
         path.write_bytes(raw)
         with pytest.raises(InvalidAudioError, match="damaged"):
             [c async for c in FileAudioSource(path, HOUR, storage.open).chunks()]
+
+
+class TestSeparateTracks:
+    def test_mix_sums_and_clips(self) -> None:
+        stereo = np.array([[1000, 2000], [30000, 10000], [-30000, -10000]], "<i2").tobytes()
+        assert np.frombuffer(mix(stereo), "<i2").tolist() == [3000, 32767, -32768]
+
+    def test_chunk_sources_must_match_the_mix(self) -> None:
+        with pytest.raises(InvalidAudioError, match="same samples"):
+            AudioChunk(0, b"\x00\x00", sources=b"\x00\x00")
+
+    def test_two_channel_writer_resumes_and_finalizes(self, tmp_path: Path) -> None:
+        path = tmp_path / "sources.wav"
+        stereo = np.arange(2 * 3200, dtype="<i2").tobytes()  # 3200 frames
+        with RecordingWriter(path, HOUR, channels=2) as writer:
+            assert writer.write(AudioChunk(0, stereo[:6400])) is None
+            assert writer.samples == 1600
+        with RecordingWriter(path, HOUR, channels=2) as writer:
+            assert writer.samples == 1600
+            writer.write(AudioChunk(1600, stereo[6400:]))
+            assert writer.samples == 3200
+            writer.finalize()
+        with wave.open(str(path)) as file:
+            assert (file.getnchannels(), file.getnframes()) == (2, 3200)
+            assert file.readframes(3200) == stereo
+        with RecordingWriter(path, HOUR, channels=2) as writer, pytest.raises(InvalidAudioError):
+            writer.write(AudioChunk(3200, b"\x00\x00"))  # half a frame
+
+    def test_channel_view_reads_one_channel_as_mono_wav_at_any_offset(self, tmp_path: Path) -> None:
+        path = tmp_path / "sources.wav"
+        left = np.arange(0, 1000, dtype="<i2")
+        right = -left
+        with RecordingWriter(path, HOUR, channels=2) as writer:
+            writer.write(AudioChunk(0, np.column_stack([left, right]).astype("<i2").tobytes()))
+            writer.finalize()
+        for channel, expected in ((0, left), (1, right)):
+            with ChannelView(path.open("rb"), channel) as view:
+                whole = view.read()
+                assert view.size == len(whole) == 44 + 2000
+                with wave.open(io.BytesIO(whole)) as file:
+                    assert file.getnchannels() == 1
+                    assert file.readframes(1000) == expected.tobytes()
+                for start, count in ((0, 10), (43, 4), (45, 3), (1001, 7), (2040, 100)):
+                    view.seek(start)
+                    assert view.read(count) == whole[start : start + count]

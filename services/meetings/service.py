@@ -1,17 +1,18 @@
 import asyncio
 import logging
+import os
 from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Literal, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from services.audio.recording import RecordingWriter
+from services.audio.recording import ChannelView, RecordingWriter
 from services.audio.source import SAMPLE_RATE, WAV, FileAudioSource, detect_format
 from services.audio.storage import AudioStorage
 from services.meetings.models import (
@@ -40,6 +41,9 @@ from shared.schemas.meetings import (
 from shared.schemas.transcripts import SpeakerOut
 
 logger = logging.getLogger(__name__)
+
+
+AudioTrack = Literal["mixed", "mic", "computer"]
 
 
 class MeetingNotFoundError(Exception):
@@ -154,6 +158,7 @@ class MeetingService:
 
         path = self._storage.original(meeting_id, WAV.extension)
         samples, size = await asyncio.to_thread(self._finalize, path)
+        await asyncio.to_thread(self._finalize, self._storage.sources(meeting_id), 2)
         meeting.ended_at = datetime.now(UTC)
         meeting.duration_ms = to_ms(samples)
         job = ProcessingJob(meeting_id=meeting_id, kind=JobKind.TRANSCRIBE)
@@ -234,8 +239,12 @@ class MeetingService:
             .where(ProcessingJob.meeting_id == meeting_id)
             .order_by(ProcessingJob.created_at)
         )
+        has_tracks = await asyncio.to_thread(self._storage.sources(meeting_id).is_file)
         return MeetingDetail(
-            **list_item(*row).model_dump(), has_audio=bool(has_audio), jobs=jobs_out(jobs.all())
+            **list_item(*row).model_dump(),
+            has_audio=bool(has_audio),
+            has_tracks=has_tracks,
+            jobs=jobs_out(jobs.all()),
         )
 
     async def stats(self) -> Stats:
@@ -276,11 +285,28 @@ class MeetingService:
         path, _ = await self.original_audio(meeting_id)
         return FileAudioSource(path, self._max_samples, self._storage.open)
 
-    async def original_file(self, meeting_id: UUID) -> tuple[Callable[[], BinaryIO], int, str]:
-        """How to open the recording's bytes (decrypted), their size and their media type."""
+    async def original_file(
+        self, meeting_id: UUID, track: AudioTrack = "mixed"
+    ) -> tuple[Callable[[], BinaryIO], int, str]:
+        """How to open the recording's bytes (decrypted), their size and their media type.
+
+        `track` "mic" or "computer" plays one source of a desktop recording, as a mono WAV.
+        """
         path, media_type = await self.original_audio(meeting_id)
-        size = await asyncio.to_thread(self._storage.size, path)
-        return partial(self._storage.open, path, "rb"), size, media_type
+        if track == "mixed":
+            size = await asyncio.to_thread(self._storage.size, path)
+            return partial(self._storage.open, path, "rb"), size, media_type
+        sources = self._storage.sources(meeting_id)
+        if not await asyncio.to_thread(sources.is_file):
+            raise MeetingNotFoundError
+        channel = 0 if track == "mic" else 1
+
+        def open_track() -> BinaryIO:
+            return cast(BinaryIO, ChannelView(self._storage.open(sources, "rb"), channel))
+
+        with open_track() as probe:
+            size = probe.seek(0, os.SEEK_END)
+        return open_track, size, WAV.media_type
 
     async def delete(self, meeting_id: UUID) -> None:
         meeting = await self._locked(meeting_id)
@@ -319,10 +345,10 @@ class MeetingService:
             samples = chunk.sample_offset + chunk.samples
         return samples
 
-    def _finalize(self, path: Path) -> tuple[int, int]:
+    def _finalize(self, path: Path, channels: int = 1) -> tuple[int, int]:
         if not path.exists():
             return 0, 0
-        with RecordingWriter(path, self._max_samples, self._storage.open) as writer:
+        with RecordingWriter(path, self._max_samples, self._storage.open, channels) as writer:
             return writer.samples, writer.finalize()
 
     def _discard_audio(self, meeting_id: UUID) -> None:

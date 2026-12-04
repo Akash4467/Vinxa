@@ -1,6 +1,7 @@
 """Live recording over a real server and real WebSockets. Only the AI models are replaced."""
 
 import asyncio
+import io
 import json
 import wave
 from collections.abc import AsyncIterator
@@ -107,6 +108,17 @@ class Client:
         for start in range(0, len(pcm), CHUNK * 2):
             await self.send_at(self.position, pcm[start : start + CHUNK * 2], flags)
             flags = NO_FLAGS
+
+    async def send_sources(self, mic: bytes, computer: bytes) -> None:
+        """Two-channel frames, as the desktop app sends them: microphone left, computer right."""
+        left, right = np.frombuffer(mic, np.int16), np.frombuffer(computer, np.int16)
+        stereo = np.column_stack([left, right]).astype("<i2").tobytes()
+        for start in range(0, len(stereo), CHUNK * 4):
+            pcm = stereo[start : start + CHUNK * 4]
+            self._sequence += 1
+            frame = AudioFrame(self._sequence, self.position, pcm, channels=2)
+            await self.socket.send(frame.pack())
+            self.position += len(pcm) // 4
 
     async def send_at(self, offset: int, pcm: bytes, flags: FrameFlags = NO_FLAGS) -> None:
         self._sequence += 1
@@ -777,3 +789,49 @@ class TestFinalPass:
             select(TranscriptSegment.id).where(TranscriptSegment.job_id.is_(None))
         )
         assert [str(row) for row in live_rows] == [live["payload"]["id"]]
+
+
+class TestSeparateTracks:
+    async def test_desktop_sources_are_mixed_for_transcription_and_kept_apart(
+        self, server: Server
+    ) -> None:
+        mic = speech(1.5) + silence(1.5)
+        computer = silence(1) + np.full(int(2 * RATE), -7000, np.int16).tobytes()
+        meeting_id = await server.create()
+        async with server.client(meeting_id) as client:
+            await client.start()
+            await client.send_sources(mic, computer)
+            await client.command("recording.stop")
+            await client.wait("processing.started")
+
+        both = np.column_stack([np.frombuffer(mic, np.int16), np.frombuffer(computer, np.int16)])
+        assert stored_pcm(server.app, meeting_id) == both.sum(axis=1).astype("<i2").tobytes()
+        sources = server.app.state.storage.sources(UUID(meeting_id))
+        with server.app.state.storage.open(sources, "rb") as stored, wave.open(stored) as file:
+            assert file.getnchannels() == 2
+            assert file.readframes(file.getnframes()) == both.astype("<i2").tobytes()
+        assert (await server.meeting(meeting_id))["has_tracks"] is True
+
+        for track, expected in (("mic", mic), ("computer", computer)):
+            url = f"/api/meetings/{meeting_id}/audio"
+            whole = await server.http.get(url, params={"track": track})
+            assert whole.status_code == 200
+            with wave.open(io.BytesIO(whole.content)) as file:
+                assert (file.getnchannels(), file.getframerate()) == (1, RATE)
+                assert file.readframes(file.getnframes()) == expected
+            part = await server.http.get(
+                url, params={"track": track}, headers={"Range": "bytes=45-52"}
+            )
+            assert (part.status_code, part.content) == (206, whole.content[45:53])
+
+    async def test_browser_recordings_have_no_separate_tracks(self, server: Server) -> None:
+        meeting_id = await server.create()
+        async with server.client(meeting_id) as client:
+            await client.start()
+            await client.send(speech(1))
+            await client.command("recording.stop")
+            await client.wait("processing.started")
+        assert (await server.meeting(meeting_id))["has_tracks"] is False
+        url = f"/api/meetings/{meeting_id}/audio"
+        assert (await server.http.get(url, params={"track": "mic"})).status_code == 404
+        assert (await server.http.get(url, params={"track": "both"})).status_code == 422

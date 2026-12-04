@@ -168,9 +168,22 @@ await until(async () => {
   }, meetingId);
   return final !== null;
 }, 180);
+const tracks = await page.evaluate(async (id) => {
+  const meeting = await (await fetch(`/api/meetings/${id}`)).json();
+  const level = async (track) => {
+    const bytes = await (await fetch(`/api/meetings/${id}/audio?track=${track}`)).arrayBuffer();
+    const samples = new Int16Array(bytes, 44);
+    let sum = 0;
+    for (const s of samples) sum += s * s;
+    return Math.round(20 * Math.log10(Math.sqrt(sum / Math.max(1, samples.length)) / 32768 + 1e-9));
+  };
+  return { has_tracks: meeting.has_tracks, mic: await level("mic"), computer: await level("computer") };
+}, meetingId);
+check("recording keeps the microphone and computer audio as separate tracks", tracks.has_tracks && tracks.computer > -60, JSON.stringify(tracks));
 check("final transcript has the speech", /ask not what your country/i.test(final?.text ?? ""), final?.text?.slice(0, 160) ?? "not completed in 3 min");
 
-if (meetingId) await page.evaluate((id) => fetch(`/api/meetings/${id}`, { method: "DELETE" }), meetingId); // leave no test meeting behind
+const keep = process.env.VINXA_E2E_KEEP === "1"; // keep the recording to inspect it
+if (meetingId && !keep) await page.evaluate((id) => fetch(`/api/meetings/${id}`, { method: "DELETE" }), meetingId); // leave no test meeting behind
 
 // A second, short recording: the bar is back (✕ lasted only one recording) and its own Stop ends it.
 hotkey("^%r");

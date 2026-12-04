@@ -143,6 +143,24 @@ describe("meeting details", () => {
     };
   });
 
+  it("offers the separate tracks of a desktop recording", async () => {
+    routes["GET /api/meetings/m1"] = { body: { ...DETAIL, has_tracks: true } };
+    const { container } = render(<MeetingPage />);
+    const choice = await screen.findByLabelText("Listen to");
+    const audio = () => container.querySelector("audio")?.getAttribute("src");
+    expect(audio()).toBe("/api/meetings/m1/audio");
+    await userEvent.selectOptions(choice, "mic");
+    expect(audio()).toBe("/api/meetings/m1/audio?track=mic");
+    await userEvent.selectOptions(choice, "computer");
+    expect(audio()).toBe("/api/meetings/m1/audio?track=computer");
+  });
+
+  it("has no track choice without separate tracks", async () => {
+    render(<MeetingPage />);
+    await screen.findByRole("list", { name: "Transcript" });
+    expect(screen.queryByLabelText("Listen to")).toBeNull();
+  });
+
   it("shows the final transcript with speakers and grounded notes", async () => {
     render(<MeetingPage />);
     const transcript = await screen.findByRole("list", { name: "Transcript" });

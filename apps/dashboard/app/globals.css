@@ -921,3 +921,19 @@ html[data-floating] .scroll {
 .crm-sent li {
   padding: 0.25rem 0;
 }
+
+/* Meeting player with a track choice (desktop recordings) */
+.player-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.player-row .player {
+  flex: 1 1 18rem;
+}
+.track-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}

@@ -16,7 +16,7 @@ import { api, ApiError } from "@/lib/api";
 import { dateTime, duration, isActive, jobLabel } from "@/lib/format";
 import { exportMeeting, type ExportFormat, exportName } from "@/lib/export";
 import { fromTranscript, ordered } from "@/lib/transcript";
-import type { MeetingDetail, Summary, Transcript } from "@/lib/types";
+import type { AudioTrack, MeetingDetail, Summary, Transcript } from "@/lib/types";
 import { useLoad } from "@/lib/useLoad";
 
 export default function MeetingPage() {
@@ -49,6 +49,8 @@ function Meeting() {
   const transcript = useLoad(() => api.transcript(id), `${id}:${version}`);
   const notes = useLoad(() => api.summary(id), `${id}:${version}`);
   const player = useRef<HTMLAudioElement>(null);
+  const [track, setTrack] = useState<AudioTrack>("mixed");
+  const resumeAt = useRef(0); // keeps the position when switching tracks
   const [position, setPosition] = useState(0);
   const [cited, setCited] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState<ApiError | null>(null);
@@ -124,7 +126,36 @@ function Meeting() {
           </p>
         ))}
         {detail.has_audio && (
-          <audio ref={player} controls preload="metadata" src={api.audioUrl(id)} onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime * 1000)} className="player" />
+          <div className="player-row">
+            <audio
+              ref={player}
+              controls
+              preload="metadata"
+              src={api.audioUrl(id, track)}
+              onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime * 1000)}
+              onLoadedMetadata={(e) => {
+                if (resumeAt.current) e.currentTarget.currentTime = resumeAt.current;
+                resumeAt.current = 0;
+              }}
+              className="player"
+            />
+            {detail.has_tracks && (
+              <label className="track-choice">
+                Listen to
+                <select
+                  value={track}
+                  onChange={(e) => {
+                    resumeAt.current = player.current?.currentTime ?? 0;
+                    setTrack(e.target.value as AudioTrack);
+                  }}
+                >
+                  <option value="mixed">Everything</option>
+                  <option value="mic">Your microphone</option>
+                  <option value="computer">Computer audio (the call)</option>
+                </select>
+              </label>
+            )}
+          </div>
         )}
         <div className="actions">
           {canReprocess && <button onClick={() => void act(() => api.reprocess(id))}>Process again</button>}

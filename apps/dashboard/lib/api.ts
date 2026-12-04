@@ -1,5 +1,6 @@
 import type {
   Asked,
+  AudioTrack,
   CrmNote,
   CrmObjectType,
   CrmRecord,
@@ -74,7 +75,8 @@ export const api = {
       throw error;
     }
   },
-  audioUrl: (id: string) => `/api/meetings/${id}/audio`,
+  audioUrl: (id: string, track: AudioTrack = "mixed") =>
+    `/api/meetings/${id}/audio${track === "mixed" ? "" : `?track=${track}`}`,
   /** `null` goes back to the automatic label. */
   renameSpeaker: (meetingId: string, speakerId: string, displayName: string | null) =>
     request<Speaker>(`/api/meetings/${meetingId}/speakers/${speakerId}`, json("PUT", { display_name: displayName })),

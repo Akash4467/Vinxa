@@ -35,6 +35,10 @@ class AudioStorage:
     def original(self, meeting_id: UUID, extension: str) -> Path:
         return self._meetings / str(meeting_id) / f"original.{extension}"
 
+    def sources(self, meeting_id: UUID) -> Path:
+        """Microphone and computer audio as two channels, when the desktop app recorded them."""
+        return self._meetings / str(meeting_id) / "sources.wav"
+
     def adopt(self, incoming: Path, meeting_id: UUID, extension: str) -> Path:
         target = self.original(meeting_id, extension)
         target.parent.mkdir()

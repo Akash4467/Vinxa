@@ -11,7 +11,7 @@ from apps.api.security import require_access
 from services.intelligence.ollama import ModelBusyError
 from services.meetings.models import MeetingStatus
 from services.meetings.questions import MeetingQuestions
-from services.meetings.service import MeetingService, MeetingSort
+from services.meetings.service import AudioTrack, MeetingService, MeetingSort
 from services.meetings.summaries import SummaryNotFoundError, SummaryStore
 from services.meetings.transcripts import TranscriptStore
 from services.transcription.engine import ModelUnavailableError
@@ -178,9 +178,14 @@ async def read_range(
 
 
 @router.get("/meetings/{meeting_id}/audio")
-async def get_audio(meeting_id: UUID, request: Request, service: Service) -> Response:
-    """Streams the recording, decrypted when stored encrypted, with Range support for seeking."""
-    open_file, size, media_type = await service.original_file(meeting_id)
+async def get_audio(
+    meeting_id: UUID, request: Request, service: Service, track: AudioTrack = "mixed"
+) -> Response:
+    """Streams the recording, decrypted when stored encrypted, with Range support for seeking.
+
+    `track=mic` or `track=computer` plays one source of a desktop recording (404 if it has none).
+    """
+    open_file, size, media_type = await service.original_file(meeting_id, track)
     headers = {
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",

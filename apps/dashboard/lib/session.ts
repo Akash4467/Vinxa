@@ -29,7 +29,7 @@ export interface Microphone {
 }
 
 /** Opens the microphone and delivers 100 ms blocks of 16 kHz PCM. */
-export type OpenMicrophone = (onBlock: (pcm: Int16Array) => void, onEnded: () => void) => Promise<Microphone>;
+export type OpenMicrophone = (onBlock: (pcm: Int16Array, channels?: 1 | 2) => void, onEnded: () => void) => Promise<Microphone>;
 
 export interface SessionOptions {
   openMicrophone: OpenMicrophone;
@@ -106,7 +106,7 @@ export class RecordingSession {
     this.nextOffset = 0;
     try {
       this.microphone = await this.options.openMicrophone(
-        (pcm) => this.onBlock(pcm),
+        (pcm, channels) => this.onBlock(pcm, channels),
         () => this.closeMicrophone("The microphone was disconnected. Resume when it is back."),
       );
       this.update({ capturing: true });
@@ -234,13 +234,13 @@ export class RecordingSession {
     }
   }
 
-  private onBlock(pcm: Int16Array): void {
+  private onBlock(pcm: Int16Array, channels: 1 | 2 = 1): void {
     if (!this.microphone || this.state.paused) return;
     let peak = 0;
     for (const sample of pcm) peak = Math.max(peak, Math.abs(sample));
-    const block = { offset: this.nextOffset, flags: this.pendingFlags, pcm };
+    const block: Block = { offset: this.nextOffset, flags: this.pendingFlags, pcm, channels };
     this.pendingFlags = 0;
-    this.nextOffset += pcm.length;
+    this.nextOffset += pcm.length / channels; // offsets count samples per channel
     this.unsent.push(block);
     if (this.unsent.length > MAX_BUFFERED_BLOCKS) this.unsent.shift(); // becomes a marked gap
     if (this.state.attached) this.send(block);

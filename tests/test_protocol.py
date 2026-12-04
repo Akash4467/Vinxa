@@ -44,3 +44,12 @@ def test_unknown_flags_are_ignored_for_forward_compatibility() -> None:
 def test_rejects_malformed_commands(text: str) -> None:
     with pytest.raises(ValidationError):
         Command.model_validate_json(text)
+
+
+def test_two_channel_frames_round_trip_and_need_whole_frames() -> None:
+    stereo = bytes(range(8))  # two frames: left and right 16-bit samples
+    frame = AudioFrame.unpack(AudioFrame(3, 160, stereo, channels=2).pack())
+    assert (frame.channels, frame.sample_offset, frame.pcm) == (2, 160, stereo)
+    assert AudioFrame.unpack(AudioFrame(3, 160, stereo).pack()).channels == 1
+    with pytest.raises(InvalidFrameError, match="whole"):
+        AudioFrame.unpack(AudioFrame(3, 0, b"\x01\x02", channels=2).pack())

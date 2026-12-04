@@ -78,9 +78,12 @@ missing audio: `pause` (VAD heard silence), `device_skip` (the sender skipped si
 named after the dropped hardware recorder and kept for schema compatibility), `user_pause`, `gap`
 (audio lost).
 
-Browser and desktop capture use an AudioWorklet that sends PCM frames. In the desktop app the
-microphone and the computer's audio (Windows loopback, granted by the app without a picker) are summed
-into the same mono stream, so the server sees one source. Uploads are stored
+Browser and desktop capture use an AudioWorklet that sends PCM frames. The desktop app sends the
+microphone and the computer's audio (Windows loopback, granted by the app without a picker) as two
+channels; the server sums them into the usual mono recording, which live and final transcription use,
+and also keeps both channels in `sources.wav` next to it (encrypted like all audio). The computer audio
+is captured without noise suppression, echo cancellation or gain control. `GET .../audio?track=mic` or
+`?track=computer` plays one channel. Uploads are stored
 byte-for-byte as received, then stream-decoded with PyAV (already required by faster-whisper, so no
 separate FFmpeg program).
 
@@ -169,7 +172,7 @@ frame gets an `invalid_audio` error and close code 1007.
 | Offset | Type | Field |
 |---|---|---|
 | 0 | u8 | protocol version = 1 |
-| 1 | u8 | frame type = 1 (`audio.chunk`) |
+| 1 | u8 | frame type: 1 = mono; 2 = two channels interleaved, microphone left and computer audio right (desktop app) |
 | 2 | u16 | flags: bit 0 = preceding range skipped as silence, bit 1 = preceding range was a user pause |
 | 4 | u32 | sequence number (diagnostics) |
 | 8 | u64 | sample offset of the first sample (authoritative) |

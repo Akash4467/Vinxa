@@ -30,12 +30,17 @@ class AudioChunk:
     pcm: bytes
     skip_kind: str | None = None
     """Why the range before this chunk was deliberately not sent, if it was."""
+    sources: bytes | None = None
+    """The same samples as two interleaved channels, microphone and computer audio, when the
+    client sent them apart (the desktop app); `pcm` is then their mix."""
 
     def __post_init__(self) -> None:
         if self.sample_offset < 0:
             raise InvalidAudioError("Sample offset must not be negative.")
         if len(self.pcm) % BYTES_PER_SAMPLE:
             raise InvalidAudioError("PCM data must contain whole 16-bit samples.")
+        if self.sources is not None and len(self.sources) != 2 * len(self.pcm):
+            raise InvalidAudioError("The two source channels must hold the same samples.")
 
     @property
     def samples(self) -> int:

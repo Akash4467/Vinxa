@@ -61,6 +61,8 @@ class MeetingPage(BaseModel):
 
 class MeetingDetail(MeetingListItem):
     has_audio: bool
+    has_tracks: bool = False
+    """The microphone and the computer's audio can also be played apart (desktop recordings)."""
     jobs: list[JobOut]
 
 

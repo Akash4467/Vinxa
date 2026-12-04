@@ -4,6 +4,7 @@ import time
 from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal
 from uuid import UUID
 
@@ -119,12 +120,16 @@ class LiveRecording:
         transcriber: SharedTranscriber,
         sessions: async_sessionmaker[AsyncSession],
         changes: MeetingChanges,
+        open_sources: Callable[[], RecordingWriter] | None = None,
     ) -> None:
+        """`open_sources` opens the two-track file the first time a chunk carries both sources."""
         self.meeting_id = meeting_id
         self.owner: object | None = None
         self.transcription = TranscriptionState("starting")
         self._language = language
         self._writer = writer
+        self._open_sources = open_sources
+        self._sources: RecordingWriter | None = None
         self._segmenter: LiveSegmenter | None = segmenter
         self._transcriber = transcriber
         self._sessions = sessions
@@ -172,11 +177,15 @@ class LiveRecording:
                     self._queue.put(_queued(output))
             self._finished = True
             self._writer.close()
+            if self._sources:
+                self._sources.close()
             self._queue.close()
 
     def _store(self, chunk: AudioChunk) -> list[Utterance | Silence]:
         before = self._writer.samples
         filled = self._writer.write(chunk)
+        if chunk.sources is not None:
+            self._store_sources(chunk.sample_offset, chunk.sources)
         outputs: list[Utterance | Silence] = []
         if filled:
             kind = IntervalKind(filled.skip_kind or IntervalKind.GAP)
@@ -186,6 +195,21 @@ class LiveRecording:
             before = filled.end_sample
         new = chunk.pcm[(before - chunk.sample_offset) * BYTES_PER_SAMPLE :]
         return outputs + (self._segment(new) if self._writer.samples > before else [])
+
+    def _store_sources(self, offset: int, stereo: bytes) -> None:
+        if self._open_sources is None:
+            return
+        try:
+            if self._sources is None:
+                self._sources = self._open_sources()
+            self._sources.write(AudioChunk(offset, stereo))
+        except Exception:  # the mixed recording is what counts; the separate tracks are extra
+            logger.exception(
+                "writing separate tracks failed", extra={"meeting_id": self.meeting_id}
+            )
+            if self._sources:
+                self._sources.close()
+            self._sources, self._open_sources = None, None
 
     def _segment(self, pcm: bytes) -> list[Utterance | Silence]:
         if self._segmenter is None:
@@ -352,6 +376,13 @@ class LiveRecordings:
                 self._transcriber,
                 self._sessions,
                 self._changes,
+                partial(
+                    RecordingWriter,
+                    self._storage.sources(meeting_id),
+                    self._max_samples,
+                    self._storage.open,
+                    channels=2,
+                ),
             )
             await recording.replay(start)
             self._active[meeting_id] = recording

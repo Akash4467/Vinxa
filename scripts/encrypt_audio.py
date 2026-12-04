@@ -42,8 +42,8 @@ def encrypt_existing(storage_dir: Path, cipher: AudioCipher) -> list[Path]:
     done = []
     for stale in (storage_dir / "meetings").glob(f"*/*{PARTIAL}"):
         stale.unlink()  # left by an interrupted earlier run; the original is still in place
-    for path in sorted((storage_dir / "meetings").glob("*/original.*")):
-        if path.stat().st_size == 0 or is_encrypted(path):
+    for path in sorted((storage_dir / "meetings").glob("*/*.*")):  # original.* and sources.wav
+        if path.name.endswith(PARTIAL) or path.stat().st_size == 0 or is_encrypted(path):
             continue
         partial = path.with_name(path.name + PARTIAL)
         with path.open("rb") as source, EncryptedFile.create(partial, cipher) as target:
