@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'">
+  <title>Vinxa live transcript</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+    .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .75rem 0; }
+    button, input { font: inherit; padding: .4rem .8rem; }
+    meter { width: 8rem; }
+    #alert:not(:empty) { border-left: 4px solid #c62828; padding: .4rem .8rem; }
+    #transcript { list-style: none; padding: 0; }
+    #transcript li { margin: .5rem 0; }
+    #transcript time { font-variant-numeric: tabular-nums; opacity: .7; margin-right: .5rem; }
+    #transcript .provisional { font-style: italic; opacity: .7; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Live transcript</h1>
+  <p>Audio is recorded and transcribed on this computer's server and is not sent to any cloud service.
+     Tell everyone present before you record.</p>
+
+  <form id="sign-in" class="row" hidden>
+    <label>Access token <input id="token" type="password" autocomplete="current-password"></label>
+    <button>Sign in</button>
+  </form>
+
+  <div class="row">
+    <button id="start">Start recording</button>
+    <button id="pause" hidden>Pause</button>
+    <button id="stop" hidden>Stop</button>
+    <strong id="recording" role="status"></strong>
+    <span id="elapsed"></span>
+    <meter id="level" min="0" max="1" aria-label="Microphone level" hidden></meter>
+  </div>
+  <p>Connection: <span id="connection" role="status">not connected</span>.
+     Transcription: <span id="transcription">idle</span>.</p>
+  <p id="alert" role="alert"></p>
+  <ol id="transcript" aria-live="polite" aria-label="Transcript"></ol>
+  <script type="module" src="live.js"></script>
+</body>
+</html>

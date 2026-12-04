@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Loopback check</title>
+<script>
+  async function measure(volume) {
+    const context = new AudioContext();
+    const tone = context.createOscillator();
+    const gain = context.createGain();
+    tone.frequency.value = 1000;
+    gain.gain.value = volume;
+    tone.connect(gain).connect(context.destination);
+    tone.start();
+
+    const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+    for (const track of stream.getVideoTracks()) track.stop();
+    const [audio] = stream.getAudioTracks();
+    if (!audio) throw new Error("no system audio track");
+
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 4096;
+    context.createMediaStreamSource(stream).connect(analyser);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+
+    const spectrum = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(spectrum);
+    const binHz = context.sampleRate / analyser.fftSize;
+    const toneBin = Math.round(1000 / binHz);
+    const toneDb = Math.max(...spectrum.slice(toneBin - 2, toneBin + 3));
+    const others = spectrum.filter((_, i) => i > 5 && Math.abs(i - toneBin) > 20);
+    const otherDb = others.reduce((sum, value) => sum + value, 0) / others.length;
+
+    tone.stop();
+    audio.stop();
+    await context.close();
+    return { track: audio.label, toneDb: Math.round(toneDb), otherDb: Math.round(otherDb) };
+  }
+</script>

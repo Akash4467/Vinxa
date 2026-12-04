@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Vinxa recording</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { font: 13px/1 "Segoe UI", system-ui, sans-serif; color: #f2f8fb; }
+  .bar {
+    box-sizing: border-box; height: 100%; display: grid; grid-template-rows: 46px 1fr;
+    border-radius: 22px; background: rgba(12, 28, 36, 0.62); border: 1px solid rgba(255, 255, 255, 0.18);
+    -webkit-app-region: drag; user-select: none; overflow: hidden;
+  }
+  .pill { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 14px; }
+  .latest {
+    padding: 0 16px 10px; font-size: 13px; line-height: 1.35; opacity: 0.92;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .latest:empty::before { content: "Listening…"; opacity: 0.6; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #ff4d4f; box-shadow: 0 0 0 0 rgba(255, 77, 79, 0.6); animation: pulse 1.6s infinite; }
+  .paused .dot { background: #f5b942; animation: none; }
+  .label { font-weight: 600; }
+  .time { font-variant-numeric: tabular-nums; opacity: 0.85; min-width: 44px; }
+  .spacer { flex: 1; }
+  button {
+    -webkit-app-region: no-drag; font: inherit; color: inherit; cursor: pointer; border-radius: 999px; padding: 6px 11px;
+    border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.08);
+  }
+  button:hover { background: rgba(255, 255, 255, 0.2); }
+  button.icon { padding: 6px 9px; }
+  button.stop { background: rgba(255, 77, 79, 0.85); border-color: transparent; font-weight: 600; }
+  button:focus-visible { outline: 2px solid #6cc8ea; outline-offset: 1px; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 7px rgba(255, 77, 79, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 77, 79, 0); } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+</style>
+<body>
+  <div class="bar">
+  <div class="pill" id="pill" role="status">
+    <span class="dot" aria-hidden="true"></span>
+    <span class="label" id="label">Recording</span>
+    <span class="time" id="time">0:00</span>
+    <span class="spacer"></span>
+    <button id="pause" title="Pause or continue (Ctrl+Alt+P)">Pause</button>
+    <button id="stop" class="stop" title="Stop recording (Ctrl+Alt+R)">■ Stop</button>
+    <button id="float" title="Float the transcript window on top (Ctrl+Alt+F)">⧉ Float</button>
+    <button id="open" class="icon" title="Show Vinxa" aria-label="Show Vinxa">↗</button>
+    <button id="hide" class="icon" title="Hide this bar until the recording ends" aria-label="Hide this bar">✕</button>
+  </div>
+  <div class="latest" id="latest" aria-live="polite" aria-label="Latest transcript"></div>
+  </div>
+  <script>
+    let startedAt = null;
+    let clicks = 0;
+    // Called by the desktop app with the record page's state.
+    function update(status) {
+      startedAt = status.startedAt;
+      document.getElementById("pill").classList.toggle("paused", status.paused);
+      document.getElementById("label").textContent = status.paused ? "Paused" : "Recording";
+      document.getElementById("pause").textContent = status.paused ? "Continue" : "Pause";
+      document.getElementById("float").textContent = status.floating ? "⧉ Unfloat" : "⧉ Float";
+      document.getElementById("latest").textContent = status.latest || "";
+      tick();
+    }
+    function tick() {
+      const seconds = startedAt ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000)) : 0;
+      const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = String(seconds % 60).padStart(2, "0");
+      document.getElementById("time").textContent = h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+    }
+    setInterval(tick, 500);
+    // The desktop app watches the hash; the counter makes repeated presses distinct.
+    for (const action of ["pause", "stop", "float", "open", "hide"]) {
+      document.getElementById(action).onclick = () => (location.hash = `${action}-${++clicks}`);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+.env
+.local/
+.venv/
+storage/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+.next/
+evaluation/test_audio/
+apps/dashboard/out/
+apps/dashboard/next-env.d.ts
+apps/dashboard/tsconfig.tsbuildinfo
+apps/dashboard/test-results/
+apps/dashboard/playwright-report/

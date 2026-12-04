@@ -1,0 +1,83 @@
+[project]
+name = "vinxa-device"
+version = "0.1.0"
+description = "Local, open-source AI meeting recorder"
+requires-python = "==3.12.*"
+dependencies = [
+    "alembic==1.20.1",
+    "asyncpg==0.32.0",
+    "av==18.1.1", # <19: newer PyAV breaks faster-whisper 1.2.1 (Phase 2)
+    "cryptography==50.0.2",
+    "ctranslate2==4.9.1",
+    "fastapi==0.165.0",
+    "faster-whisper==1.2.1",
+    "numpy==2.5.5",
+    "onnxruntime==1.32.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
+    "sqlalchemy[asyncio]==2.1.9",
+    "uvicorn==0.54.0",
+    "websockets==17.4",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.28.1",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.6",
+]
+# Optional speaker labels, about 3 GB: uv sync --group diarization
+diarization = [
+    "pyannote-audio==4.1.1",
+    "torch==2.11.0",
+    "torchaudio==2.11.0",
+]
+
+[tool.uv]
+package = false
+cache-dir = ".local/uv-cache"
+
+# CUDA 12.8 matches the toolkit ctranslate2 already uses on this laptop.
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--basetemp=.local/pytest"
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "S311"]
+"scripts/*" = ["S603"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["asyncpg.*", "faster_whisper.*", "onnxruntime.*"]
+ignore_missing_imports = true
